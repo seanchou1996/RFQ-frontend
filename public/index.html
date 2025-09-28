@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VND/USDT P2P Aggregator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        .animate-pulse { animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+        .animate-spin {
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-black text-white min-h-screen">
+    <div class="container mx-auto px-4 py-8 max-w-7xl">
+        <!-- Header -->
+        <div class="text-center mb-12">
+            <h1 class="text-4xl md:text-6xl font-bold bg-gradient-to-r from-blue-400 to-purple-600 bg-clip-text text-transparent mb-4">
+                VND/USDT P2P Aggregator
+            </h1>
+            <p class="text-xl text-gray-400 max-w-2xl mx-auto mb-6">
+                Real-time cryptocurrency P2P trading data aggregation platform
+            </p>
+            
+            <!-- Connection Status -->
+            <div class="flex items-center justify-center gap-6">
+                <div class="flex items-center gap-2">
+                    <div id="statusIndicator" class="w-3 h-3 rounded-full bg-yellow-500 animate-pulse"></div>
+                    <span id="statusText" class="text-sm text-gray-400">Connecting...</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <div class="w-3 h-3 bg-blue-500 rounded-full"></div>
+                    <span class="text-sm text-gray-400">Binance P2P</span>
+                </div>
+                <div id="lastUpdate" class="text-xs text-gray-500" style="display: none;">
+                    Last update: <span id="updateTime"></span>
+                </div>
+            </div>
+
+            <!-- Error Display -->
+            <div id="errorDisplay" class="mt-4 p-3 bg-red-900/30 border border-red-700 rounded-lg max-w-md mx-auto" style="display: none;">
+                <p id="errorMessage" class="text-red-400 text-sm"></p>
+                <button id="retryButton" class="mt-2 px-3 py-1 bg-red-700 hover:bg-red-600 rounded text-white text-xs">
+                    Retry
+                </button>
+            </div>
+        </div>
+
+        <!-- Price Ticker -->
+        <div class="bg-gray-900 rounded-xl p-6 border border-gray-800 mb-8">
+            <div class="flex items-center justify-between mb-4">
+                <div class="flex items-center gap-2">
+                    <h2 class="text-xl font-bold text-white">VND/USDT</h2>
+                    <div class="flex items-center gap-2">
+                        <div id="tickerIndicator" class="w-2 h-2 rounded-full bg-yellow-500 animate-pulse"></div>
+                        <span id="tickerStatus" class="text-sm text-gray-400">Loading...</span>
+                    </div>
+                </div>
+            </div>
+            
+            <div id="priceData" class="animate-pulse">
+                <div class="grid grid-cols-2 gap-6 mb-4">
+                    <div class="h-24 bg-gray-800 rounded-lg flex items-center justify-center">
+                        <div class="text-center">
+                            <p class="text-sm text-gray-400 mb-1">Best Bid</p>
+                            <p id="bestBid" class="text-2xl font-bold text-green-400">--</p>
+                        </div>
+                    </div>
+                    <div class="h-24 bg-gray-800 rounded-lg flex items-center justify-center">
+                        <div class="text-center">
+                            <p class="text-sm text-gray-400 mb-1">Best Ask</p>
+                            <p id="bestAsk" class="text-2xl font-bold text-red-400">--</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="h-16 bg-gray-800 rounded-lg flex items-center justify-center">
+                    <div class="text-center">
+                        <p class="text-sm text-gray-400 mb-1">Spread</p>
+                        <p id="spread" class="text-lg font-semibold text-gray-300">-- VND</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Order Book -->
+        <div id="orderBookSection" class="bg-gray-900 rounded-xl p-6 border border-gray-800" style="display: none;">
+            <h3 class="text-xl font-bold mb-4">Order Book</h3>
+            <div class="grid grid-cols-2 gap-6">
+                <div>
+                    <h4 class="text-green-400 font-semibold mb-2">Bids (<span id="bidsCount">0</span>)</h4>
+                    <div id="bidsTable" class="space-y-1"></div>
+                </div>
+                <div>
+                    <h4 class="text-red-400 font-semibold mb-2">Asks (<span id="asksCount">0</span>)</h4>
+                    <div id="asksTable" class="space-y-1"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Footer -->
+        <footer class="mt-16 text-center text-gray-500 text-sm">
+            <p>© 2024 VND/USDT P2P Aggregator. Real-time data from Binance P2P API.</p>
+            <p class="mt-2 text-xs">
+                Status: <span id="footerStatus">connecting</span> | 
+                Data: <span id="footerData">loading...</span>
+            </p>
+        </footer>
+    </div>
+
+    <script>
+        class P2PAggregator {
+            constructor() {
+                this.apiBaseURL = 'http://localhost:7892';
+                this.retryCount = 3;
+                this.retryDelay = 1000;
+                this.pollInterval = 30000;
+                this.pollTimer = null;
+                
+                this.init();
+            }
+
+            async init() {
+                console.log('🚀 Initializing P2P Aggregator...');
+                
+                // Set up retry button
+                document.getElementById('retryButton').addEventListener('click', () => {
+                    this.fetchData();
+                });
+
+                // Start fetching data
+                await this.fetchData();
+                
+                // Set up polling
+                this.startPolling();
+            }
+
+            async fetchWithRetry(url, retries = this.retryCount) {
+                try {
+                    console.log(`🌐 Fetching: ${url}`);
+                    
+                    const response = await fetch(url, {
+                        method: 'GET',
+                        headers: {
+                            'Accept': 'application/json',
+                            'Content-Type': 'application/json',
+                        },
+                        cache: 'no-cache',
+                    });
+
+                    console.log(`📡 Status: ${response.status}`);
+                    
+                    if (!response.ok) {
+                        throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                    }
+
+                    const data = await response.json();
+                    console.log('📊 Response:', data);
+                    return data;
+                } catch (error) {
+                    console.error(`❌ Error (${this.retryCount - retries + 1}/${this.retryCount}):`, error);
+                    
+                    if (retries > 0) {
+                        console.log(`🔄 Retrying in ${this.retryDelay}ms...`);
+                        await new Promise(resolve => setTimeout(resolve, this.retryDelay));
+                        return this.fetchWithRetry(url, retries - 1);
+                    }
+                    
+                    throw error;
+                }
+            }
+
+            async fetchData() {
+                this.updateStatus('connecting', 'Connecting...');
+                this.hideError();
+
+                try {
+                    const result = await this.fetchWithRetry(`${this.apiBaseURL}/api/orderbook/VND-USDT`);
+                    
+                    if (result && result.success && result.data) {
+                        console.log('✅ Data fetched successfully');
+                        this.updateOrderBook(result.data);
+                        this.updateStatus('connected', 'Connected');
+                        this.updateLastUpdate(result.timestamp || Date.now());
+                        this.hideError();
+                    } else {
+                        throw new Error(result?.error || 'Invalid API response');
+                    }
+                } catch (error) {
+                    console.error('🚫 Failed to fetch data:', error);
+                    this.updateStatus('error', 'Error');
+                    this.showError(error.message);
+                }
+            }
+
+            updateStatus(status, text) {
+                const indicator = document.getElementById('statusIndicator');
+                const statusText = document.getElementById('statusText');
+                const tickerIndicator = document.getElementById('tickerIndicator');
+                const tickerStatus = document.getElementById('tickerStatus');
+                const footerStatus = document.getElementById('footerStatus');
+                
+                // Update main status
+                statusText.textContent = text;
+                footerStatus.textContent = status;
+                
+                // Update ticker status
+                tickerStatus.textContent = text;
+                
+                // Update indicator colors and animations
+                if (status === 'connected') {
+                    indicator.className = 'w-3 h-3 rounded-full bg-green-500 animate-pulse';
+                    tickerIndicator.className = 'w-2 h-2 rounded-full bg-green-500 animate-pulse';
+                } else if (status === 'connecting') {
+                    indicator.className = 'w-3 h-3 rounded-full bg-yellow-500 animate-pulse';
+                    tickerIndicator.className = 'w-2 h-2 rounded-full bg-yellow-500 animate-pulse';
+                } else if (status === 'error') {
+                    indicator.className = 'w-3 h-3 rounded-full bg-red-500';
+                    tickerIndicator.className = 'w-2 h-2 rounded-full bg-red-500';
+                } else {
+                    indicator.className = 'w-3 h-3 rounded-full bg-gray-500';
+                    tickerIndicator.className = 'w-2 h-2 rounded-full bg-gray-500';
+                }
+            }
+
+            updateOrderBook(data) {
+                if (!data.bids || !data.asks) {
+                    console.warn('⚠️ Invalid order book data');
+                    return;
+                }
+
+                // Update best prices
+                const bestBid = data.bids[0]?.price || 0;
+                const bestAsk = data.asks[0]?.price || 0;
+                const spread = bestBid && bestAsk ? (bestAsk - bestBid) : 0;
+
+                document.getElementById('bestBid').textContent = bestBid.toLocaleString('vi-VN');
+                document.getElementById('bestAsk').textContent = bestAsk.toLocaleString('vi-VN');
+                document.getElementById('spread').textContent = `${spread.toLocaleString('vi-VN')} VND`;
+
+                // Update counts
+                document.getElementById('bidsCount').textContent = data.bids.length;
+                document.getElementById('asksCount').textContent = data.asks.length;
+                document.getElementById('footerData').textContent = `${data.bids.length} bids, ${data.asks.length} asks`;
+
+                // Show order book section
+                document.getElementById('orderBookSection').style.display = 'block';
+                
+                // Remove loading animation from price data
+                document.getElementById('priceData').classList.remove('animate-pulse');
+
+                // Update order book tables (show first 10 entries)
+                this.updateOrderTable('bidsTable', data.bids.slice(0, 10), 'bid');
+                this.updateOrderTable('asksTable', data.asks.slice(0, 10), 'ask');
+            }
+
+            updateOrderTable(tableId, orders, type) {
+                const table = document.getElementById(tableId);
+                const colorClass = type === 'bid' ? 'text-green-400' : 'text-red-400';
+                
+                table.innerHTML = orders.map(order => `
+                    <div class="grid grid-cols-3 gap-2 text-xs p-1 bg-gray-800 rounded">
+                        <div class="${colorClass} font-mono">${order.price.toLocaleString('vi-VN')}</div>
+                        <div class="text-gray-300 font-mono">${Math.round(order.availableAmount).toLocaleString('vi-VN')}</div>
+                        <div class="text-gray-400 text-xs">${order.merchantName || 'Unknown'}</div>
+                    </div>
+                `).join('');
+            }
+
+            updateLastUpdate(timestamp) {
+                const lastUpdate = document.getElementById('lastUpdate');
+                const updateTime = document.getElementById('updateTime');
+                
+                updateTime.textContent = new Date(timestamp).toLocaleTimeString();
+                lastUpdate.style.display = 'block';
+            }
+
+            showError(message) {
+                const errorDisplay = document.getElementById('errorDisplay');
+                const errorMessage = document.getElementById('errorMessage');
+                
+                errorMessage.textContent = `Error: ${message}`;
+                errorDisplay.style.display = 'block';
+            }
+
+            hideError() {
+                document.getElementById('errorDisplay').style.display = 'none';
+            }
+
+            startPolling() {
+                this.pollTimer = setInterval(() => {
+                    console.log('⏰ Polling for updates...');
+                    this.fetchData();
+                }, this.pollInterval);
+            }
+
+            stopPolling() {
+                if (this.pollTimer) {
+                    clearInterval(this.pollTimer);
+                    this.pollTimer = null;
+                }
+            }
+        }
+
+        // Initialize the application when DOM is loaded
+        document.addEventListener('DOMContentLoaded', () => {
+            new P2PAggregator();
+        });
+
+        // Clean up on page unload
+        window.addEventListener('beforeunload', () => {
+            if (window.p2pAggregator) {
+                window.p2pAggregator.stopPolling();
+            }
+        });
+    </script>
+</body>
+</html>

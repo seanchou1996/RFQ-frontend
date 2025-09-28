@@ -86,13 +86,13 @@ export function useWebSocket({ url, channels }: UseWebSocketOptions) {
     socket.on('orderbook:snapshot', (data: OrderBookUpdate) => {
       console.log('📊 Received orderbook snapshot:', data);
       setOrderBook(data.data);
-      setLastUpdate(data.timestamp);
+      setLastUpdate(data.timestamp ?? Date.now());
     });
 
     socket.on('orderbook:update', (data: OrderBookUpdate) => {
       console.log('🔄 Received orderbook update:', data);
       setOrderBook(data.data);
-      setLastUpdate(data.timestamp);
+      setLastUpdate(data.timestamp ?? Date.now());
     });
 
     socket.on('bestprice:snapshot', (data: BestPriceUpdate) => {
